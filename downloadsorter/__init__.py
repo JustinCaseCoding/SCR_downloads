@@ -1,14 +1,10 @@
-
 from __future__ import annotations
-
 import os
 import sys
-
-_HIER = os.path.dirname(os.path.abspath(__file__))
-if _HIER not in sys.path:
-    sys.path.insert(0, _HIER)
-
-from logik.regeln import (                    # noqa: E402
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+from logic.rules import (  # noqa: E402
     plan_folder,
     apply_plan,
     settings,
@@ -18,7 +14,6 @@ from logik.regeln import (                    # noqa: E402
     Run,
     CATEGORIES,
 )
-
 NAME = "Downloads-Sortierer"
 BETA = False
 
@@ -30,111 +25,104 @@ def categories() -> list:
 def check() -> tuple:
     folder = settings().downloads_folder
     if not folder:
-        return False, spr("downloadsorter.kein_ordner")
+        return False, say("downloadsorter.no_folder")
     if not os.path.isdir(folder):
-        return False, spr("downloadsorter.ordner_fehlt", folder=folder)
+        return False, say("downloadsorter.folder_missing", folder=folder)
     return True, ""
 
 
-def starte() -> dict:
-    ok, grund = check()
+def start() -> dict:
+    ok, why = check()
     if not ok:
-        return {"text": grund, "actions": [], "data": {}, "fehler": True}
-
+        return {"text": why, "actions": [], "data": {}, "error": True}
     folder = settings().downloads_folder
     plan = plan_folder(folder, settings())
-    if not plan or not plan.dateien:
+    if not plan or not plan.files:
         return {
-            "text": spr("downloadsorter.keine_dateien"),
+            "text": say("downloadsorter.no_files"),
             "actions": [],
             "data": {"skipped": len(plan.skipped) if plan else 0},
         }
-
-    lauf = apply_plan(plan)
-    if lauf.fehler:
+    run = apply_plan(plan)
+    if run.error:
         return {
-            "text": spr("fehler.allgemein", grund=lauf.fehler),
-            "actions": [], "data": {}, "fehler": True,
+            "text": say("error.generic", reason=run.error),
+            "actions": [], "data": {}, "error": True,
         }
-
-    text = spr("downloadsorter.fertig", anzahl=len(lauf.moved))
-
+    text = say("downloadsorter.done", count=len(run.moved))
     actions = []
-    if lauf.run_id:
-        actions.append((spr("downloadsorter.rueckgaengig"), lauf.run_id))
-
+    if run.run_id:
+        actions.append((say("downloadsorter.undo"), run.run_id))
     return {
         "text": text,
         "actions": actions,
         "data": {
-            "moved": len(lauf.moved),
+            "moved": len(run.moved),
             "skipped": len(plan.skipped),
             "folder": folder,
-            "run_id": lauf.run_id,
+            "run_id": run.run_id,
         },
     }
 
 
-def preview() -> dict:
-    ok, grund = check()
-    if not ok:
-        return {"dateien": [], "geprueft": 0, "fehler": grund}
+starte = start
 
+
+def preview() -> dict:
+    ok, why = check()
+    if not ok:
+        return {"files": [], "checked": 0, "error": why}
     plan = plan_folder(settings().downloads_folder, settings())
     if not plan:
-        return {"dateien": [], "geprueft": 0}
-
-    dateien = []
-    for path in plan.dateien:
-        name = os.path.basename(path.quelle)
-        ziel_ordner = ""
+        return {"files": [], "checked": 0}
+    items = []
+    for path in plan.files:
+        name = os.path.basename(path.src)
+        dst_dir = ""
         try:
-            ziel_ordner = os.path.basename(os.path.dirname(path.ziel))
+            dst_dir = os.path.basename(os.path.dirname(path.dst))
         except OSError:
             pass
-        dateien.append({
+        items.append({
             "name": name,
-            "ziel": ziel_ordner,
-            "grund": "",
+            "target": dst_dir,
+            "reason": "",
             "size": path.size,
         })
-
-    for name, grund in plan.skipped:
+    for name, why in plan.skipped:
         if name.startswith("("):
             continue
-        dateien.append({
-            "name": name, "ziel": "", "grund": grund, "size": 0,
+        items.append({
+            "name": name, "target": "", "reason": why, "size": 0,
         })
+    return {"files": items, "checked": len(items),
+        "moved": len(plan.files),
+        "skipped": len(plan.skipped)}
 
-    return {"dateien": dateien, "geprueft": len(dateien),
-            "moved": len(plan.dateien),
-            "skipped": len(plan.skipped)}
 
-
-def run_action(kennung: str) -> dict:
-    lauf = last_run()
-    if lauf is None or lauf.run_id != kennung:
+def run_action(run_id: str) -> dict:
+    run = last_run()
+    if run is None or run.run_id != run_id:
         return {"text": "Dieser Run laesst sich nicht mehr rueckgaengig machen.",
-                "actions": [], "data": {}, "fehler": True}
-
-    anzahl, fehler = undo_run(kennung)
+                "actions": [], "data": {}, "error": True}
+    count, errors = undo_run(run_id)
     return {
-        "text": spr("downloadsorter.zurueck_fertig", anzahl=anzahl),
+        "text": say("downloadsorter.undo_done", count=count),
         "actions": [],
-        "data": {"restored": anzahl, "errors": fehler},
+        "data": {"restored": count, "errors": errors},
     }
 
 
-def spr(key: str, **platzhalter) -> str:
+def say(key: str, **tokens) -> str:
     try:
         from scrinium import texts
-        return texts.sag(key, **platzhalter)
+        return texts.say(key, **tokens)
     except Exception:
         return f'<{key}>'
 
 
-def verlauf(anzahl: int = 20) -> list:
-    return list_runs(anzahl)
+def history(limit: int = 20) -> list:
+    return list_runs(limit)
 
 
 def last_action() -> Run | None:
@@ -142,18 +130,17 @@ def last_action() -> Run | None:
 
 
 def undo(run_id: str) -> dict:
-    anzahl, fehler = undo_run(run_id)
+    count, errors = undo_run(run_id)
     return {
-        "text": spr("downloadsorter.zurueck_fertig", anzahl=anzahl),
+        "text": say("downloadsorter.undo_done", count=count),
         "actions": [],
-        "data": {"restored": anzahl, "errors": fehler},
+        "data": {"restored": count, "errors": errors},
     }
 
 
 if __name__ == "__main__":
     import json
-
-    ok, grund = check()
-    result = starte() if ok else {"text": grund, "actions": [], "data": {}}
-    print(json.dumps({"ok": ok, "grund": grund, "result": result},
+    ok, why = check()
+    result = start() if ok else {"text": why, "actions": [], "data": {}}
+    print(json.dumps({"ok": ok, "reason": why, "result": result},
                      indent=2, ensure_ascii=False))
