@@ -24,9 +24,9 @@ Scrinium ships no tools of its own, every tool arrives as a `.tool` package:
 
 ```
 downloadsorter/            the tool itself, packable as a .tool file
-  tool.json                manifest: id, name, version, source
+  tool.json                manifest: id, name, version, author, source
   __init__.py              tool contract: NAME, check(), start()
-  logik/regeln.py          categories, planning, apply, undo, history
+  logic/rules.py           categories, planning, apply, undo, history
 ```
 
 The tool runs **inside Scrinium**. It uses the host for settings and paths, so
@@ -46,7 +46,7 @@ Work from a Scrinium checkout and pack the tool whenever you want to test it:
 
 ```python
 from scrinium import package
-package.pack("downloadsorter", "downloadsorter.tool", version="1.0.0")
+package.pack("downloadsorter", "downloadsorter.tool", version="2.0.0")
 ```
 
 Then add the resulting file in Scrinium under Settings, Tools.
