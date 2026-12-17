@@ -7,7 +7,8 @@ The official download sorting tool for Scrinium.
 The published 2.0.0 does not start: `logic/rules.py` reads
 `Settings.downloads_folder`, which the host settings object does not have. A
 rewrite is planned (tool-own settings file, journal and undo, texts through the
-tool's own language tables). The section below describes what the tool is for.
+tool's own language tables), tracked as issue #35 in the scrinium repository.
+The section below describes what the tool is for.
 
 ## What it does
 
