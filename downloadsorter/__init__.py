@@ -1,159 +1,146 @@
 from __future__ import annotations
-
 import os
 import sys
-
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-
-from .logic.rules import (  # noqa: E402
-    CATEGORY_ORDER,
-    DEFAULT_MIN_AGE,
-    ID,
-    Plan,
-    apply_plan,
-    check_folder,
-    load_settings,
+from logic.rules import (  # noqa: E402
     plan_folder,
-    resolve_folder,
-    say,
-    undo_run,
+    apply_plan,
+    settings,
     list_runs,
+    last_run,
+    undo_run,
+    Run,
+    CATEGORIES,
 )
-
-NAME = "Download Sorter"
+NAME = "Downloads-Sortierer"
 BETA = False
-
-SETTINGS = {
-    "folder": (str, "", "folder to sort; empty means the user's Downloads folder"),
-    "min_age": (int, DEFAULT_MIN_AGE, "seconds a file must be old before it is sorted"),
-}
-
-def _effective(folder=None, min_age=None):
-    saved = load_settings()
-    if folder:
-        chosen = str(folder)
-    else:
-        chosen = saved.get("folder", "")
-    if min_age is None:
-        age = saved.get("min_age", DEFAULT_MIN_AGE)
-    else:
-        age = int(min_age)
-    return resolve_folder(chosen), age
 
 
 def categories() -> list:
-    return list(CATEGORY_ORDER)
+    return list(CATEGORIES)
 
 
 def check() -> tuple:
-    folder, _age = _effective()
-    return check_folder(folder)
+    folder = settings().downloads_folder
+    if not folder:
+        return False, say("downloadsorter.no_folder")
+    if not os.path.isdir(folder):
+        return False, say("downloadsorter.folder_missing", folder=folder)
+    return True, ""
 
 
-def _plan_items(plan: Plan) -> list:
+def start() -> dict:
+    ok, why = check()
+    if not ok:
+        return {"text": why, "actions": [], "data": {}, "error": True}
+    folder = settings().downloads_folder
+    plan = plan_folder(folder, settings())
+    if not plan or not plan.files:
+        return {
+            "text": say("downloadsorter.no_files"),
+            "actions": [],
+            "data": {"skipped": len(plan.skipped) if plan else 0},
+        }
+    run = apply_plan(plan)
+    if run.error:
+        return {
+            "text": say("error.generic", reason=run.error),
+            "actions": [], "data": {}, "error": True,
+        }
+    text = say("downloadsorter.done", count=len(run.moved))
+    actions = []
+    if run.run_id:
+        actions.append((say("downloadsorter.undo"), run.run_id))
+    return {
+        "text": text,
+        "actions": actions,
+        "data": {
+            "moved": len(run.moved),
+            "skipped": len(plan.skipped),
+            "folder": folder,
+            "run_id": run.run_id,
+        },
+    }
+
+
+starte = start
+
+
+def preview() -> dict:
+    ok, why = check()
+    if not ok:
+        return {"files": [], "checked": 0, "error": why}
+    plan = plan_folder(settings().downloads_folder, settings())
+    if not plan:
+        return {"files": [], "checked": 0}
     items = []
     for path in plan.files:
+        name = os.path.basename(path.src)
+        dst_dir = ""
+        try:
+            dst_dir = os.path.basename(os.path.dirname(path.dst))
+        except OSError:
+            pass
         items.append({
-            "name": os.path.basename(path.src),
-            "target": os.path.basename(os.path.dirname(path.dst)),
+            "name": name,
+            "target": dst_dir,
             "reason": "",
             "size": path.size,
         })
     for name, why in plan.skipped:
         if name.startswith("("):
             continue
-        items.append({"name": name, "target": "", "reason": why, "size": 0})
-    return items
-
-
-def preview(folder=None, min_age=None) -> dict:
-    chosen, age = _effective(folder, min_age)
-    ok, why = check_folder(chosen)
-    if not ok:
-        return {"files": [], "checked": 0, "error": why}
-    plan = plan_folder(chosen, age)
-    items = _plan_items(plan)
-    return {
-        "files": items,
-        "checked": len(items),
+        items.append({
+            "name": name, "target": "", "reason": why, "size": 0,
+        })
+    return {"files": items, "checked": len(items),
         "moved": len(plan.files),
-        "skipped": len(plan.skipped),
-    }
+        "skipped": len(plan.skipped)}
 
 
-def start(folder=None, min_age=None) -> dict:
-    chosen, age = _effective(folder, min_age)
-    ok, why = check_folder(chosen)
-    if not ok:
-        return {"text": why, "actions": [], "data": {}, "error": True}
-    plan = plan_folder(chosen, age)
-    if not plan.files:
-        return {
-            "text": say(f"{ID}.no_files"),
-            "actions": [],
-            "data": {"moved": 0, "skipped": len(plan.skipped), "folder": chosen},
-        }
-    run = apply_plan(plan)
-    actions = []
-    if run.run_id:
-        actions.append((say(f"{ID}.undo"), run.run_id))
-    data = {
-        "moved": len(run.moved),
-        "skipped": len(plan.skipped),
-        "folder": chosen,
-        "run_id": run.run_id,
-    }
-    if run.error:
-        return {
-            "text": say(f"{ID}.done_with_errors", count=len(run.moved), reason=run.error),
-            "actions": actions,
-            "data": data,
-            "error": True,
-        }
+def run_action(run_id: str) -> dict:
+    run = last_run()
+    if run is None or run.run_id != run_id:
+        return {"text": "Dieser Run laesst sich nicht mehr rueckgaengig machen.",
+                "actions": [], "data": {}, "error": True}
+    count, errors = undo_run(run_id)
     return {
-        "text": say(f"{ID}.done", count=len(run.moved)),
-        "actions": actions,
-        "data": data,
-    }
-
-
-def run_action(key: str, **kwargs) -> dict:
-    count, errors = undo_run(str(key))
-    if errors and count == 0:
-        return {
-            "text": errors[0],
-            "actions": [],
-            "data": {"restored": 0, "errors": errors},
-            "error": True,
-        }
-    text = say(f"{ID}.undo_done", count=count)
-    if errors:
-        text += " " + say(f"{ID}.undo_notes", count=len(errors))
-    return {
-        "text": text,
+        "text": say("downloadsorter.undo_done", count=count),
         "actions": [],
         "data": {"restored": count, "errors": errors},
     }
 
 
-def history(limit: int = 20) -> dict:
-    runs = list_runs(limit)
-    rows = []
-    for run in runs:
-        rows.append({
-            "run_id": run.run_id,
-            "when": run.when,
-            "moved": len(run.moved),
-            "undone": run.undone,
-            "error": run.error,
-        })
+def say(key: str, **tokens) -> str:
+    try:
+        from scrinium import texts
+        return texts.say(key, **tokens)
+    except Exception:
+        return f'<{key}>'
+
+
+def history(limit: int = 20) -> list:
+    return list_runs(limit)
+
+
+def last_action() -> Run | None:
+    return last_run()
+
+
+def undo(run_id: str) -> dict:
+    count, errors = undo_run(run_id)
     return {
-        "text": say(f"{ID}.history", count=len(rows)),
+        "text": say("downloadsorter.undo_done", count=count),
         "actions": [],
-        "data": {"runs": rows},
+        "data": {"restored": count, "errors": errors},
     }
 
 
-COMMANDS = {"history": (history, "show the latest runs")}
+if __name__ == "__main__":
+    import json
+    ok, why = check()
+    result = start() if ok else {"text": why, "actions": [], "data": {}}
+    print(json.dumps({"ok": ok, "reason": why, "result": result},
+                     indent=2, ensure_ascii=False))
