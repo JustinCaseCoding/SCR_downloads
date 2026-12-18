@@ -4,21 +4,45 @@ The official download sorting tool for Scrinium.
 
 ## Status
 
-The published 2.0.0 does not start: `logic/rules.py` reads
-`Settings.downloads_folder`, which the host settings object does not have. A
-rewrite is planned (tool-own settings file, journal and undo, texts through the
-tool's own language tables), tracked as issue #35 in the scrinium repository.
-The section below describes what the tool is for.
+Version 3.0.0 is a full rewrite against the current tool contract. It keeps its
+settings in its own file, builds category folders in the active language
+(English `Images`, German `Bilder`), plans before moving, keeps a journal and
+can undo the last run. The published 2.0.0 release is still the old broken
+build (it read a host field that no longer exists); 3.0.0 is the replacement
+asset.
 
 ## What it does
 
-Scrinium files everything that lands in the downloads folder into categories:
-images, videos, music, documents, archives, programs and the rest of the
-built-in table. Every run is planned first, nothing moves without a preview,
-and every move can be undone from the journal.
+Scrinium files everything that lands in the downloads folder into category
+folders: images, videos, music, documents, archives, programs, code and fonts.
+Incomplete downloads (`.crdownload`, `.part`, …), protected files and files
+younger than the configured minimum age are skipped. The tool only reads
+names, sizes and timestamps and never moves a file outside the downloads
+folder.
 
-The tool reads names, sizes and timestamps only, and it never moves a file
-outside the downloads folder.
+## Settings and console
+
+The tool declares two settings, stored in `<config dir>/tools/downloadsorter.json`
+by `scrinium tool`:
+
+| setting | default | meaning |
+| --- | --- | --- |
+| `folder` | empty | folder to sort; empty means the user's `Downloads` |
+| `min_age` | `30` | seconds a file must be old before it is touched |
+
+```
+scrinium tool downloadsorter
+scrinium tool downloadsorter folder=C:/Users/me/Downloads min_age=60
+scrinium run downloadsorter dry
+scrinium run downloadsorter
+scrinium run downloadsorter action=20261218-163814
+```
+
+There is one tool command, `history`, which lists the latest journal runs:
+
+```
+scrinium tool downloadsorter history
+```
 
 ## Install
 
@@ -33,28 +57,37 @@ Scrinium ships no tools of its own, every tool arrives as a `.tool` package:
 ```
 downloadsorter/            the tool itself, packable as a .tool file
   tool.json                manifest: id, name, version, author, source
-  __init__.py              tool contract: NAME, check(), start()
-  logic/rules.py           categories, planning, apply, undo, history
+  __init__.py              tool contract: NAME, SETTINGS, check(), start(), preview(), run_action()
+  logic/rules.py           categories, planning, apply, undo, journal
+  language/en.py           English display texts
+  language/de.py           German display texts
+tests/                     pytest suite for planning, moving, undo and language folders
 ```
 
-The tool runs **inside Scrinium**. It uses the host for settings and paths, so
-it is not a standalone program.
+The tool runs **inside Scrinium**. It reads its own settings file and never
+imports host settings fields, so it stays valid when the host changes.
 
 ## Requirements
 
-* Scrinium, any version that knows the `.tool` package format
+* Scrinium, any version that knows the `.tool` package format and per-tool texts
 * Python 3.11 or newer
 
-No network access, no external packages. The tool only reads names, sizes and
-timestamps and moves files inside the downloads folder.
+No network access, no external packages.
 
 ## Development
 
-Work from a Scrinium checkout and pack the tool whenever you want to test it:
+Run the tool's own tests from this folder (they need pytest and no Scrinium
+checkout):
+
+```
+python -m pytest tests -q
+```
+
+Pack the tool whenever you want to test it:
 
 ```python
 from scrinium import package
-package.pack("downloadsorter", "downloadsorter.tool", version="2.0.0")
+package.pack("downloadsorter", "downloadsorter.tool", version="3.0.0")
 ```
 
 Then add the resulting file in Scrinium under Settings, Tools.
