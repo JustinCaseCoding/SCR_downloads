@@ -37,6 +37,8 @@ TEXTS = {
     "downloadsorter.rules_empty": "Keine Regeln.",
     "downloadsorter.rules_none": "Keine eigenen Regeln.",
     "downloadsorter.rule_added": "Regel {rule} -> {folder}",
+    "downloadsorter.usage.rule": "Benutzung: rule .abc Ordner",
+    "downloadsorter.usage.unrule": "Benutzung: unrule .abc",
     "downloadsorter.rule_removed": "Regel {rule} entfernt.",
     "downloadsorter.rule_missing": "Keine eigene Regel für {rule}.",
     "downloadsorter.bad_rule": "Regel braucht Endung und Ordner: {rule} -> {folder}",

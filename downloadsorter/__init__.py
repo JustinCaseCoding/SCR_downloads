@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import time
 
@@ -18,9 +19,6 @@ SETTINGS = {
     "preset": (str, "category", "folder rules to use: category, extension or custom"),
     "min_age": (int, DEFAULT_MIN_AGE, "seconds a file must be old before it is sorted"),
 }
-
-_PREVIEW: list = []
-
 
 def say(key: str, **tokens) -> str:
     return R.say(key, **tokens)
@@ -105,6 +103,26 @@ def _plan_result(plan: R.Plan, folder: str):
             "actions": actions, "data": data}
 
 
+def _launch_candidates(folder: str, moved: list) -> list:
+    paths = [dst for _src, dst in moved]
+    for path in _folder_files(folder):
+        if path not in paths:
+            paths.append(path)
+    return paths
+
+
+def _finish_launch(result: dict, folder: str, moved: list) -> dict:
+    data = result.get("data") or {}
+    launched = launch_files(_launch_candidates(folder, moved))
+    if launched:
+        data["launched"] = launched
+        if not result.get("error"):
+            result["text"] = result["text"] + " " + say(f"{ID}.launched",
+                                                        names=", ".join(launched))
+    result["data"] = data
+    return result
+
+
 def start() -> dict:
     settings = _settings()
     folder = _folder(settings)
@@ -112,10 +130,23 @@ def start() -> dict:
     if not ok:
         return {"text": why, "actions": [], "data": {}, "error": True}
     plan = R.plan_folder(folder, settings["min_age"], settings["preset"], settings["rules"])
-    return _plan_result(plan, folder)
+    result = _plan_result(plan, folder)
+    moved = _moved_of(result.get("data", {}).get("run_id", ""))
+    return _finish_launch(result, folder, moved)
+
+
+def _folder_files(folder: str) -> list:
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    return [os.path.join(folder, name) for name in names
+            if os.path.isfile(os.path.join(folder, name))]
 
 
 def undo(run_id: str) -> dict:
+    if not run_id:
+        return undo_last()
     count, errors = R.undo_run(str(run_id))
     if errors and count == 0:
         return {"text": errors[0], "actions": [],
@@ -168,14 +199,6 @@ def rules_text() -> str:
     return f"{say(f'{ID}.rules_title')}: " + ", ".join(f"{ext} -> {folder}" for ext, folder in rows)
 
 
-def _own_rules_text() -> str:
-    settings = _settings()
-    own = settings["rules"]
-    if not own:
-        return say(f"{ID}.rules_none")
-    return ", ".join(f"{ext} -> {folder}" for ext, folder in sorted(own.items()))
-
-
 def preset() -> dict:
     settings = _settings()
     return {"text": say(f"{ID}.preset_current", preset=settings["preset"]), "actions": [],
@@ -183,7 +206,11 @@ def preset() -> dict:
 
 
 def preset_set(name: str) -> dict:
-    clean = str(name or "").strip().lower()
+    if isinstance(name, (list, tuple)):
+        name = " ".join(str(item) for item in name)
+    if not name:
+        return preset()
+    clean = str(name).strip().lower()
     if clean not in R.PRESETS:
         return {"text": say(f"{ID}.bad_preset", name=name), "actions": [], "data": {}, "error": True}
     _save({"preset": clean})
@@ -191,7 +218,9 @@ def preset_set(name: str) -> dict:
             "data": {"preset": clean}}
 
 
-def rule_add(ext: str, folder: str) -> dict:
+def rule_add(ext: str, folder: str = "other") -> dict:
+    if not folder:
+        return {"text": say(f"{ID}.usage.rule"), "actions": [], "data": {}, "error": True}
     clean = R.ext_to_rule(str(ext or ""))
     target = R.clean_folder_name(str(folder or ""))
     if clean == "." or not target:
@@ -206,6 +235,8 @@ def rule_add(ext: str, folder: str) -> dict:
 
 
 def rule_remove(ext: str) -> dict:
+    if not ext:
+        return {"text": say(f"{ID}.usage.unrule"), "actions": [], "data": {}, "error": True}
     clean = R.ext_to_rule(str(ext or ""))
     settings = _settings()
     own = dict(settings["rules"])
@@ -287,45 +318,40 @@ def can_launch(path: str) -> tuple:
     return True, ext
 
 
-def _launch_after(moved: list) -> list:
-    """Start every moved file whose ending is enabled, without windows."""
+def _spawn(path: str) -> bool:
+    """Start one file detached, without a console window."""
+    try:
+        if hasattr(os, "startfile"):
+            os.startfile(path)  # type: ignore[attr-defined]
+            return True
+        import subprocess
+        flags = 0
+        if sys.platform.startswith("win"):
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen([path], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL,
+                         close_fds=not sys.platform.startswith("win"),
+                         creationflags=flags)
+        return True
+    except OSError:
+        return False
+
+
+def launch_files(paths: list) -> list:
+    """Start the given files whose ending is enabled, without windows."""
     started = []
-    for _src, dst in moved:
-        ok, ext = can_launch(dst)
+    for path in paths:
+        if not path:
+            continue
+        ok, _ext = can_launch(path)
         if not ok:
             continue
-        try:
-            if hasattr(os, "startfile"):
-                os.startfile(dst)
-            else:
-                import subprocess
-                subprocess.Popen([dst], stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, close_fds=True)
-            started.append(os.path.basename(dst))
-        except OSError:
-            continue
+        if _spawn(path):
+            started.append(os.path.basename(path))
     if started:
         print(say(f"{ID}.launched", names=", ".join(started)))
     return started
-
-
-def _start_sort() -> dict:
-    settings = _settings()
-    folder = _folder(settings)
-    ok, why = R.check_folder(folder)
-    if not ok:
-        return {"text": why, "actions": [], "data": {}, "error": True}
-    plan = R.plan_folder(folder, settings["min_age"], settings["preset"], settings["rules"])
-    result = _plan_result(plan, folder)
-    data = result.get("data") or {}
-    moved = [(src, dst) for src, dst in _moved_of(data.get("run_id", ""))]
-    launched = _launch_after(moved)
-    if launched:
-        data["launched"] = launched
-        launch_text = say(f"{ID}.launched", names=", ".join(launched))
-        if not result.get("error"):
-            result["text"] = result["text"] + " " + launch_text
-    return result
 
 
 def _moved_of(run_id: str) -> list:
@@ -357,12 +383,8 @@ def _watcher(folder: str, idle_stop: float = 30.0) -> None:
         settings = _settings()
         if not settings["launch_extensions"]:
             continue
-        try:
-            plan = R.plan_folder(folder, settings["min_age"], settings["preset"],
-                                 settings["rules"])
-        except OSError:
-            continue
-        _launch_after([(f.src, f.dst) for f in plan.files])
+        launch_files([os.path.join(folder, name) for name in fresh
+                      if os.path.isfile(os.path.join(folder, name))])
     return None
 
 
@@ -405,7 +427,7 @@ def ui_event(key: str, values: dict | None = None) -> dict:
         return {"ok": True, "text": say(f"{ID}.preview", count=result.get("moved", 0)),
                 "reload": True}
     if key == "run":
-        result = _start_sort()
+        result = start()
         return {"ok": not result.get("error"), "text": result.get("text", ""),
                 "reload": True}
     if key == "undo":

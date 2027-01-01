@@ -37,6 +37,8 @@ TEXTS = {
     "downloadsorter.rules_empty": "No rules.",
     "downloadsorter.rules_none": "No own rules.",
     "downloadsorter.rule_added": "Rule {rule} -> {folder}",
+    "downloadsorter.usage.rule": "Usage: rule .abc folder",
+    "downloadsorter.usage.unrule": "Usage: unrule .abc",
     "downloadsorter.rule_removed": "Rule {rule} removed.",
     "downloadsorter.rule_missing": "No own rule for {rule}.",
     "downloadsorter.bad_rule": "Rule needs an extension and a folder: {rule} -> {folder}",
