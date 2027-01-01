@@ -1,7 +1,8 @@
 {
   "id": "downloadsorter",
-  "name": "Downloads-Sortierer",
-  "version": "2.0.0",
+  "name": "Download Sorter",
+  "version": "3.0.0",
   "author": "Justin Case",
+  "description": "Sorts the downloads folder into category folders with folder rules, preview, undo journal, own settings and an optional start after download.",
   "source": "https://github.com/JustinCaseCoding/SCR_downloads"
 }
