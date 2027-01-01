@@ -77,7 +77,9 @@ scrinium tool downloadsorter history
 
 The same actions are buttons in the tool UI: preset select, rule list with
 add/remove, multi-select for launch endings, folder input with picker button,
-minimum age, and the buttons preview, sort now, undo and history.
+minimum age, and the buttons preview, sort now, undo and history. Start after
+download is armed only from the launch ending list; an empty list (the default)
+keeps it off, and `.deb`/`.rpm` are never offered because they need root rights.
 
 ## Requirements
 
